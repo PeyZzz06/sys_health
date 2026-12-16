@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install musl-tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build, analyze and test
+        run: make clean && make && make static && make analyze && make test && make test-static
+
+      - name: Verify static binary
+        run: |
+          file sys_health-static
+          if ldd sys_health-static 2>&1 | grep -q "=>"; then
+            echo "ERROR: sys_health-static is dynamically linked"
+            exit 1
+          fi
