@@ -1,0 +1,4 @@
+sys_health
+sys_health-static
+*.o
+*.out
