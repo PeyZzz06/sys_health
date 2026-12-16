@@ -1,5 +1,8 @@
 # sys_health `v2.1.0`
 
+[![CI](https://github.com/PeyZzz06/sys_health/actions/workflows/ci.yml/badge.svg)](https://github.com/PeyZzz06/sys_health/actions/workflows/ci.yml)
+
+
 A single static C11 binary for Linux system health checks with zero runtime dependencies, designed for `FROM scratch` and `distroless` containers, `initramfs`, embedded systems, Kubernetes probes, and Nagios/Zabbix plugins.
 
 ## Design Discipline
