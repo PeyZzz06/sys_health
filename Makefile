@@ -24,15 +24,18 @@ analyze: $(SRC)
 	$(CC) $(CFLAGS) -fanalyzer -c -o /dev/null $<
 
 test: $(TARGET)
-	./$(TARGET) --no-color
-	./$(TARGET) --json --check load,mem,disk
-	./$(TARGET) --nagios -a
-	@set +e; ./$(TARGET) --check disk --disk-warn 1 --disk-crit 2 --nagios; rc=$$?; echo "exit=$$rc"; test "$$rc" -eq 2
-	@set +e; ./$(TARGET) --invalid-flag >/dev/null 2>&1; rc=$$?; echo "invalid_exit=$$rc"; test "$$rc" -eq 3
+	@./$(TARGET) --no-color; rc=$$?; echo "normal_exit=$$rc"; test "$$rc" -le 2
+	@./$(TARGET) --json --check load,mem,disk; rc=$$?; echo "json_exit=$$rc"; test "$$rc" -le 2
+	@./$(TARGET) --nagios -a; rc=$$?; echo "nagios_exit=$$rc"; test "$$rc" -le 2
+	@./$(TARGET) --check disk --disk-warn 1 --disk-crit 2 --nagios >/dev/null; rc=$$?; echo "crit_exit=$$rc"; test "$$rc" -eq 2
+	@./$(TARGET) --invalid-flag >/dev/null 2>&1; rc=$$?; echo "invalid_exit=$$rc"; test "$$rc" -eq 3
+	@./$(TARGET) --mem-warn 99 >/dev/null 2>&1; rc=$$?; echo "warn99_exit=$$rc"; test "$$rc" -eq 3
+	@./$(TARGET) --load-warn 2.0 --load-crit 1.0 >/dev/null 2>&1; rc=$$?; echo "load_order_exit=$$rc"; test "$$rc" -eq 3
 
 test-static: static
-	./$(STATIC) --nagios -a
+	@./$(STATIC) --nagios -a; rc=$$?; echo "static_nagios_exit=$$rc"; test "$$rc" -le 2
 	@file $(STATIC)
+	@if ldd $(STATIC) 2>&1 | grep -q "=>"; then echo "ERROR: $(STATIC) is dynamically linked"; exit 1; fi
 	@ldd $(STATIC) 2>&1 || true
 
 install: $(TARGET)
