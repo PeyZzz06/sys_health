@@ -1,4 +1,4 @@
-# sys_health `v2.2.0`
+# sys_health `v2.2.1`
 
 [![CI](https://github.com/PeyZzz06/sys_health/actions/workflows/ci.yml/badge.svg)](https://github.com/PeyZzz06/sys_health/actions/workflows/ci.yml)
 
