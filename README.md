@@ -65,7 +65,7 @@ sys_health [OPTIONS] [PATH...]
 | `--inode-warn N` | `80` | Filesystem inode usage percentage (`1–99`) for `WARN`. |
 | `--inode-crit N` | `90` | Filesystem inode usage percentage (`1–99`) for `CRIT`. |
 | `-h`, `--help` | — | Print usage information and exit `0`. |
-| `-V`, `--version` | — | Print version string (`sys_health 2.2.0`) and exit `0`. |
+| `-V`, `--version` | — | Print version string (`sys_health 2.2.1`) and exit `0`. |
 
 ### Threshold Coherence Rules
 
@@ -197,7 +197,7 @@ ExecStart=/usr/local/bin/sys_health --quiet --all
 ### Human-Readable Console Output (`./sys_health --no-color`)
 
 ```text
-=== System Health (Linux) — prod-node-01 (v2.2.0) ===
+=== System Health (Linux) — prod-node-01 (v2.2.1) ===
 
 -- Uptime & Load --
 [ OK ] Uptime                               14d 06h 22m
@@ -217,7 +217,7 @@ ExecStart=/usr/local/bin/sys_health --quiet --all
 ### Container Output with cgroup v2 Limits (`podman run --rm --memory=64m --cpus=0.5 sys_health:test --check load,mem --no-color`)
 
 ```text
-=== System Health (Linux) — 778e7f0970fb (v2.2.0) ===
+=== System Health (Linux) — 778e7f0970fb (v2.2.1) ===
 
 -- Uptime & Load --
 [ OK ] Uptime                               0h 23m
@@ -236,7 +236,7 @@ ExecStart=/usr/local/bin/sys_health --quiet --all
 ```json
 {
     "tool": "sys_health",
-    "version": "2.2.0",
+    "version": "2.2.1",
     "hostname": "prod-node-01",
     "timestamp": "2026-12-16T15:00:00Z",
     "findings": [
@@ -288,7 +288,7 @@ HEALTH OK - load=0.48(12%), ram=28.5%, disk(/)=37.5% | load1=0.48;3.40;4.00;0 lo
 
 ## Improvements Over Previous Versions
 
-| Area | `v2.0.0` | `v2.1.0` | `v2.2.0` |
+| Area | `v2.0.0` | `v2.1.0` | `v2.2.1` |
 | :--- | :--- | :--- | :--- |
 | **Container awareness** | Host-only (`/proc/meminfo` & `sysinfo`) | Host-only | Automatic **cgroup v2** RAM (`memory.max`/`current`) and CPU (`cpu.max`) detection with host fallback |
 | **Severity levels** | `OK` / `INFO` / `WARN` (exit `0`/`1`) | `OK` / `INFO` / `WARN` / `CRIT` + `UNKNOWN` (exit `0`/`1`/`2`/`3`) | Same Monitoring Plugins aligned model |
@@ -314,4 +314,4 @@ HEALTH OK - load=0.48(12%), ram=28.5%, disk(/)=37.5% | load1=0.48;3.40;4.00;0 lo
 =======
 * **Contributing & Issues:** Bug reports, `good first issue` contributions (such as `--prometheus` output, `--check fd`, or distro packaging), and pull requests are welcome via GitHub Issues.
 * **License:** Distributed under the **MIT License** (see `LICENSE`)..
->>>>>>> 55a53ce (feat: add cgroup v2 detection and update README for v2.2.0)
+>>>>>>> 55a53ce (feat: add cgroup v2 detection and update README for v2.2.1)
