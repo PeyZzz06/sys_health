@@ -305,6 +305,15 @@ HEALTH OK - load=0.48(12%), ram=28.5%, disk(/)=37.5% | load1=0.48;3.40;4.00;0 lo
 * **Deduplication across `--all` and `--path`:** When `--all` is active, any path passed via `-p` / `--path` (or positionally) that resolves to an already-scanned `f_fsid` is skipped so the same filesystem is never reported or counted twice. Without `--all`, explicit `--path` arguments are always evaluated as requested.
 * **Nagios `perfdata` buffer cap:** `perfdata` is buffered in a fixed 4096-byte buffer (`NAGIOS_BUF`, overridable at compile time with `-DNAGIOS_BUF=...`). On hosts with dozens of mounted filesystems, if the buffer fills up, `sys_health` stops appending metrics cleanly without breaking Nagios syntax and prints a single warning to `stderr` (`sys_health: perfdata truncated (too many mounts)`).
 
+## Examples (`examples/`)
+
+Ready-to-use templates for deploying `sys_health` in common environments:
+
+* [`examples/Dockerfile.scratch`](examples/Dockerfile.scratch) — Drop-in `HEALTHCHECK` for `FROM scratch` / `distroless` containers using the GHCR image.
+* [`examples/k8s-liveness.yaml`](examples/k8s-liveness.yaml) — Kubernetes `Pod` with `exec` liveness and readiness probes (and `cgroup v2` resource limits).
+* [`examples/nagios-command.cfg`](examples/nagios-command.cfg) — Nagios / Icinga command and service definitions using `--nagios`.
+* [`examples/sys-health.service`](examples/sys-health.service) & [`examples/sys-health.timer`](examples/sys-health.timer) — Periodic monitoring with `systemd` (no `cron` required).
+
 ## Privacy, Contributing & License
 
 * **No telemetry:** `sys_health` makes zero network calls, opens no sockets, and writes no state files to disk.
