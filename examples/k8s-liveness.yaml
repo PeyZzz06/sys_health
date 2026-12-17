@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: my-app
+  labels:
+    app: my-app
+spec:
+  containers:
+    - name: app
+      image: my-registry/my-app:latest
+      resources:
+        limits:
+          memory: "128Mi"
+          cpu: "500m"
+      livenessProbe:
+        exec:
+          command:
+            - /sys_health
+            - --check
+            - mem,load
+            - --no-color
+        initialDelaySeconds: 10
+        periodSeconds: 30
+        timeoutSeconds: 5
+        failureThreshold: 3
+      readinessProbe:
+        exec:
+          command:
+            - /sys_health
+            - --check
+            - mem
+            - --no-color
+        initialDelaySeconds: 5
+        periodSeconds: 15
+        timeoutSeconds: 3

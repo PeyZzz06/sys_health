@@ -1,0 +1,14 @@
+# Example: drop-in healthcheck for a FROM scratch / distroless container
+FROM scratch
+
+# Copy your application binary
+COPY my-app /my-app
+
+# Copy the static sys_health binary (~114 KB, zero dependencies)
+COPY --from=ghcr.io/jmdina/sys_health:latest /sys_health /sys_health
+
+# Use exec form (no shell required)
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["/sys_health", "--check", "mem,load", "--no-color"]
+
+ENTRYPOINT ["/my-app"]
