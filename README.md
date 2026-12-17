@@ -308,10 +308,5 @@ HEALTH OK - load=0.48(12%), ram=28.5%, disk(/)=37.5% | load1=0.48;3.40;4.00;0 lo
 ## Privacy, Contributing & License
 
 * **No telemetry:** `sys_health` makes zero network calls, opens no sockets, and writes no state files to disk.
-<<<<<<< HEAD
-* **Contributing & Issues:** Bug reports, `good first issue` contributions (such as cgroup v2 memory limits, `--prometheus` output, or distro packaging), and pull requests are welcome via GitHub Issues.
-* **License:** Distributed under the **MIT License** (see `LICENSE`).
-=======
 * **Contributing & Issues:** Bug reports, `good first issue` contributions (such as `--prometheus` output, `--check fd`, or distro packaging), and pull requests are welcome via GitHub Issues.
-* **License:** Distributed under the **MIT License** (see `LICENSE`)..
->>>>>>> 55a53ce (feat: add cgroup v2 detection and update README for v2.2.1)
+* **License:** Distributed under the **MIT License** (see `LICENSE`).
