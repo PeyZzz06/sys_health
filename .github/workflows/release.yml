@@ -47,7 +47,7 @@ jobs:
           DOCKEREOF
           docker build -f Containerfile.ci -t sys_health:ci .
           docker run --rm --memory=64m --cpus=0.5 sys_health:ci --check load,mem --no-color
-          docker run --rm sys_health:ci --json --check mem,disk / | python3 -m json.tool > /dev/null
+           rc=0; docker run --rm sys_health:ci --json --check mem,disk / | python3 -m json.tool > /dev/null
           rm -f Containerfile.ci
 
       - name: Publish GitHub Release
