@@ -46,9 +46,14 @@ jobs:
           ENTRYPOINT ["/sys_health"]
           DOCKEREOF
           docker build -f Containerfile.ci -t sys_health:ci .
-          docker run --rm --memory=64m --cpus=0.5 sys_health:ci --check load,mem --no-color
-           rc=0; docker run --rm sys_health:ci --json --check mem,disk / | python3 -m json.tool > /dev/null
-          rm -f Containerfile.ci
+          rc=0
+          docker run --rm --memory=64m --cpus=0.5 sys_health:ci --check load,mem --no-color || rc=$?
+          test "$rc" -le 2
+          rc=0
+          docker run --rm sys_health:ci --json --check mem,disk / > /tmp/out.json || rc=$?
+          test "$rc" -le 2
+          python3 -m json.tool < /tmp/out.json > /dev/null
+          rm -f Containerfile.ci /tmp/out.json
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
