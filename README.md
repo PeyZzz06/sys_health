@@ -1,4 +1,4 @@
-# sys_health `v2.1.0`
+# sys_health `v2.2.0`
 
 [![CI](https://github.com/PeyZzz06/sys_health/actions/workflows/ci.yml/badge.svg)](https://github.com/PeyZzz06/sys_health/actions/workflows/ci.yml)
 
@@ -10,7 +10,7 @@ A single static C11 binary for Linux system health checks with zero runtime depe
 `sys_health` is engineered to stay small, predictable, and auditable in minimal environments where `/bin/sh`, Python, `curl`, and shared libraries do not exist:
 
 * **Single translation unit:** Everything lives in `sys_health.c` (strict C11).
-* **Zero external dependencies:** Uses only standard POSIX/Linux libc headers and syscalls (`sysinfo(2)`, `statvfs(2)`, `/proc/meminfo`, `/proc/mounts`). Does not even link against `-lm` (`libm`).
+* **Zero external dependencies:** Uses only standard POSIX/Linux libc headers and syscalls (`sysinfo(2)`, `statvfs(2)`, `/proc/meminfo`, `/proc/mounts`, `/sys/fs/cgroup/*`). Does not even link against `-lm` (`libm`).
 * **Zero dynamic allocation:** No `malloc`/`calloc`/`free` anywhere in the codebase; all string formatting and device tracking use fixed, bounds-checked stack/static buffers (`snprintf`/`vsnprintf`).
 * **Static & dynamic builds:** Compiles cleanly against both `musl` and `glibc`. A stripped static `musl` binary built with `musl-gcc -Os -static -s -std=c11 ...` weighs **~100–120 KB**—an honest footprint driven by `musl`'s floating-point `printf`, `sscanf`, `strtod`, and `strftime` routines rather than external bloat.
 * **Static analysis clean:** Compiles with zero warnings under `-Wall -Wextra -Wpedantic -Wshadow -Wformat=2` and passes GCC's static analyzer (`-fanalyzer`).
@@ -19,8 +19,8 @@ A single static C11 binary for Linux system health checks with zero runtime depe
 
 | Subsystem | Metrics Collected | Data Sources & Precision Details |
 | :--- | :--- | :--- |
-| **`load`** | Uptime, active process count, 1/5/15-minute load averages | `sysinfo(2)` and `getloadavg(3)`. Load is normalized against online CPUs (`_SC_NPROCESSORS_ONLN`) so thresholds scale across single-core containers and multi-socket hosts. |
-| **`mem`** | RAM usage & availability, Swap usage | Parses `MemAvailable` from `/proc/meminfo` (falling back to `MemFree + Buffers + Cached` or `sysinfo(2)`). Avoids false alarms caused by Linux page cache. |
+| **`load`** | Uptime, active process count, 1/5/15-minute load averages | `sysinfo(2)` and `getloadavg(3)`. Load is normalized against the container's **cgroup v2 CPU quota** (`/sys/fs/cgroup/cpu.max`) when present and lower than host cores; otherwise falls back to online CPUs (`_SC_NPROCESSORS_ONLN`). |
+| **`mem`** | RAM usage & availability, Swap usage | Automatically detects **cgroup v2 memory limits** (`/sys/fs/cgroup/memory.max` and `memory.current`) when smaller than host RAM (labeled `RAM (cgroup)`). Otherwise parses `MemAvailable` from `/proc/meminfo` (falling back to `MemFree + Buffers + Cached` or `sysinfo(2)`), avoiding false alarms from Linux page cache. |
 | **`disk`** | Block usage, free space, inode exhaustion | `statvfs(2)` on `/` by default, explicit `--path` targets, or all real mounts from `/proc/mounts`. Filters pseudo-filesystems (`proc`, `sysfs`, `tmpfs`, `overlay`, `cgroup2`, etc.), skips `/run/user/*` session FUSE mounts, unescapes octal mount paths (`\040`), and deduplicates bind mounts / Btrfs subvolumes by `f_fsid`. |
 
 ## Status Classification Model
@@ -65,7 +65,7 @@ sys_health [OPTIONS] [PATH...]
 | `--inode-warn N` | `80` | Filesystem inode usage percentage (`1–99`) for `WARN`. |
 | `--inode-crit N` | `90` | Filesystem inode usage percentage (`1–99`) for `CRIT`. |
 | `-h`, `--help` | — | Print usage information and exit `0`. |
-| `-V`, `--version` | — | Print version string (`sys_health 2.1.0`) and exit `0`. |
+| `-V`, `--version` | — | Print version string (`sys_health 2.2.0`) and exit `0`. |
 
 ### Threshold Coherence Rules
 
@@ -88,7 +88,7 @@ Exit codes follow the **Monitoring Plugins (Nagios / Icinga / Zabbix)** specific
 
 ### Requirements
 
-* Linux kernel (`/proc` mounted)
+* Linux kernel (`/proc` mounted; optional `/sys/fs/cgroup` for cgroup v2 limits)
 * C11 compiler (`gcc` or `clang`) and `make`
 * Optional: `musl-gcc` + `musl-libc-static` for static builds
 
@@ -102,6 +102,12 @@ make test         # Run CLI, JSON, Nagios, and exit code tests (0/2/3)
 make test-static  # Run the test suite against ./sys_health-static
 sudo make install # Install binary to /usr/local/bin/sys_health (supports PREFIX/DESTDIR)
 make clean        # Remove compiled binaries
+```
+
+You can also override the Nagios `perfdata` buffer size at compile time (default `4096` bytes):
+
+```sh
+musl-gcc -Os -static -s -std=c11 -DNAGIOS_BUF=16384 -o sys_health-static sys_health.c
 ```
 
 ## Real-World Deployment Examples
@@ -191,12 +197,12 @@ ExecStart=/usr/local/bin/sys_health --quiet --all
 ### Human-Readable Console Output (`./sys_health --no-color`)
 
 ```text
-=== System Health (Linux) — prod-node-01 (v2.1.0) ===
+=== System Health (Linux) — prod-node-01 (v2.2.0) ===
 
 -- Uptime & Load --
 [ OK ] Uptime                               14d 06h 22m
 [INFO] Active processes                     142
-[ OK ] Load average (1/5/15m)             0.48 / 0.52 / 0.45 (12% of 4 CPUs, warn 0.85 / crit 1.00)
+[ OK ] Load average (1/5/15m)             0.48 / 0.52 / 0.45 (12% of 4.00 CPUs, warn 0.85 / crit 1.00)
 
 -- Memory & Swap --
 [ OK ] RAM                                  2.18 GiB / 7.64 GiB used (28.5%, warn 80% / crit 90%), 5.46 GiB available
@@ -208,12 +214,29 @@ ExecStart=/usr/local/bin/sys_health --quiet --all
 === Summary: 3 OK | 0 WARN | 0 CRIT | 2 INFO ===
 ```
 
+### Container Output with cgroup v2 Limits (`podman run --rm --memory=64m --cpus=0.5 sys_health:test --check load,mem --no-color`)
+
+```text
+=== System Health (Linux) — 778e7f0970fb (v2.2.0) ===
+
+-- Uptime & Load --
+[ OK ] Uptime                               0h 23m
+[INFO] Active processes                     573
+[CRIT] Load average (1/5/15m)             1.03 / 1.19 / 0.91 (205% of 0.50 CPUs cgroup, warn 0.85 / crit 1.00)
+
+-- Memory & Swap --
+[ OK ] RAM (cgroup)                         496.00 KiB / 64.00 MiB used (0.8%, warn 80% / crit 90%), 63.52 MiB available
+[ OK ] Swap                                 0 B / 7.51 GiB used (0.0%, warn 60% / crit 80%)
+
+=== Summary: 3 OK | 0 WARN | 1 CRIT | 1 INFO ===
+```
+
 ### Structured JSON Output (`./sys_health --json --check load,mem | python3 -m json.tool`)
 
 ```json
 {
     "tool": "sys_health",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "hostname": "prod-node-01",
     "timestamp": "2026-12-16T15:00:00Z",
     "findings": [
@@ -233,7 +256,7 @@ ExecStart=/usr/local/bin/sys_health --quiet --all
             "status": "OK",
             "category": "system",
             "item": "Load average (1/5/15m)",
-            "detail": "0.48 / 0.52 / 0.45 (12% of 4 CPUs, warn 0.85 / crit 1.00)"
+            "detail": "0.48 / 0.52 / 0.45 (12% of 4.00 CPUs, warn 0.85 / crit 1.00)"
         },
         {
             "status": "OK",
@@ -265,25 +288,30 @@ HEALTH OK - load=0.48(12%), ram=28.5%, disk(/)=37.5% | load1=0.48;3.40;4.00;0 lo
 
 ## Improvements Over Previous Versions
 
-| Area | `v1` | `v2.0.0` | `v2.1.0` |
+| Area | `v2.0.0` | `v2.1.0` | `v2.2.0` |
 | :--- | :--- | :--- | :--- |
-| **Memory accounting** | `total - free` (inflated by cache) | `MemAvailable` with `sysinfo()` fallback | `MemAvailable` with configurable `WARN`/`CRIT` |
-| **Severity levels** | Pass/Fail only | `OK` / `INFO` / `WARN` (exit `0`/`1`) | `OK` / `INFO` / `WARN` / `CRIT` + `UNKNOWN` (exit `0`/`1`/`2`/`3`) |
-| **Subsystem filtering** | All checks hardcoded | All checks hardcoded | Bitmask `--check load,mem,disk,all` |
-| **Thresholds** | Hardcoded macros | Disk `--warn-pct` only | Per-metric `--*-warn` and `--*-crit` with coherence guards |
-| **Monitoring integration** | Human text only | Text + JSON | Text + JSON + `--nagios` one-liner with injective `perfdata` labels |
-| **Mount deduplication** | Single fixed path | `/proc/mounts` filtering | Global `f_fsid` deduplication across `--all` and `--path` |
-| **Static linking** | Standard `glibc` | Standard `glibc` | Zero `<math.h>` / `-lm`, verified static `musl` target (`~100–120 KB`) |
+| **Container awareness** | Host-only (`/proc/meminfo` & `sysinfo`) | Host-only | Automatic **cgroup v2** RAM (`memory.max`/`current`) and CPU (`cpu.max`) detection with host fallback |
+| **Severity levels** | `OK` / `INFO` / `WARN` (exit `0`/`1`) | `OK` / `INFO` / `WARN` / `CRIT` + `UNKNOWN` (exit `0`/`1`/`2`/`3`) | Same Monitoring Plugins aligned model |
+| **Subsystem filtering** | All checks hardcoded | Bitmask `--check load,mem,disk,all` | Bitmask `--check load,mem,disk,all` |
+| **Thresholds** | Disk `--warn-pct` only | Per-metric `--*-warn` and `--*-crit` with coherence guards | Same per-metric controls |
+| **Monitoring integration** | Text + JSON | Text + JSON + `--nagios` with injective `perfdata` | Same + compile-time configurable `NAGIOS_BUF` (`-DNAGIOS_BUF=...`) |
+| **Mount deduplication** | `/proc/mounts` filtering | Global `f_fsid` deduplication across `--all` and `--path` | Same global `f_fsid` deduplication |
+| **Static linking** | Standard `glibc` | Zero `<math.h>` / `-lm`, static `musl` (`~100–120 KB`) | Zero `<math.h>` / `-lm`, static `musl` (`~100–120 KB`) |
 
 ## Technical Notes & Known Limitations
 
-* **Linux-only:** Relies on Linux-specific `/proc/meminfo`, `/proc/mounts`, and `sysinfo(2)`. It does not target BSD or macOS.
-* **Host vs. container cgroup limits:** `/proc/meminfo` and `sysinfo(2)` report host-level memory and CPU counts unless masked by LXCFS. Keep this in mind when setting `--mem-warn` / `--mem-crit` inside cgroup-limited containers.
+* **Linux-only:** Relies on Linux-specific `/proc/meminfo`, `/proc/mounts`, `/sys/fs/cgroup/*`, and `sysinfo(2)`. It does not target BSD or macOS.
+* **cgroup v2 Swap & v1 fallback:** RAM and CPU quotas are automatically read from **cgroup v2** (`memory.max`, `memory.current`, `cpu.max`). Swap continues to reflect `/proc/meminfo` unless masked by LXCFS, and legacy cgroup v1 hierarchies are not queried.
 * **Deduplication across `--all` and `--path`:** When `--all` is active, any path passed via `-p` / `--path` (or positionally) that resolves to an already-scanned `f_fsid` is skipped so the same filesystem is never reported or counted twice. Without `--all`, explicit `--path` arguments are always evaluated as requested.
-* **Nagios `perfdata` buffer cap:** `perfdata` is buffered in a fixed 4096-byte buffer (`NAGIOS_BUF`). On hosts with dozens of mounted filesystems, if the buffer fills up, `sys_health` stops appending metrics cleanly without breaking Nagios syntax and prints a single warning to `stderr` (`sys_health: perfdata truncated (too many mounts)`).
+* **Nagios `perfdata` buffer cap:** `perfdata` is buffered in a fixed 4096-byte buffer (`NAGIOS_BUF`, overridable at compile time with `-DNAGIOS_BUF=...`). On hosts with dozens of mounted filesystems, if the buffer fills up, `sys_health` stops appending metrics cleanly without breaking Nagios syntax and prints a single warning to `stderr` (`sys_health: perfdata truncated (too many mounts)`).
 
 ## Privacy, Contributing & License
 
 * **No telemetry:** `sys_health` makes zero network calls, opens no sockets, and writes no state files to disk.
+<<<<<<< HEAD
 * **Contributing & Issues:** Bug reports, `good first issue` contributions (such as cgroup v2 memory limits, `--prometheus` output, or distro packaging), and pull requests are welcome via GitHub Issues.
 * **License:** Distributed under the **MIT License** (see `LICENSE`).
+=======
+* **Contributing & Issues:** Bug reports, `good first issue` contributions (such as `--prometheus` output, `--check fd`, or distro packaging), and pull requests are welcome via GitHub Issues.
+* **License:** Distributed under the **MIT License** (see `LICENSE`)..
+>>>>>>> 55a53ce (feat: add cgroup v2 detection and update README for v2.2.0)

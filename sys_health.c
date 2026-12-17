@@ -10,7 +10,7 @@
  * Dynamic build:
  *   cc -O2 -std=c11 -Wall -Wextra -Wpedantic -Wshadow -Wformat=2 -o sys_health sys_health.c
  *
- * Static build (single binary via musl):
+ * Static build (single binary via musl, ~100-120 KB):
  *   musl-gcc -Os -static -s -std=c11 -Wall -Wextra -Wpedantic -o sys_health sys_health.c
  */
 
@@ -31,13 +31,15 @@
 #include <unistd.h>
 
 #define PROG_NAME    "sys_health"
-#define PROG_VERSION "2.1.0"
+#define PROG_VERSION "2.2.0"
 
 #define MAX_PATHS    32
 #define MAX_DEVS     64
 #define LINE_BUF     512
 #define DETAIL_BUF   512
+#ifndef NAGIOS_BUF
 #define NAGIOS_BUF   4096
+#endif
 
 /* Subsystem bitmask */
 #define CHK_LOAD  (1u << 0)
@@ -360,6 +362,57 @@ static void json_begin(void) {
     printf(",\n  \"findings\": [\n");
 }
 
+/* ==================== CGROUP v2 HELPERS ==================== */
+
+/* Read a single unsigned long long from a cgroup v2 file.
+ * Returns 0 on success, -1 if missing, unreadable, or set to "max". */
+static int read_cgroup_ull(const char *path, unsigned long long *out) {
+    FILE *fp = fopen(path, "r");
+    if (fp == NULL) return -1;
+
+    char buf[64];
+    if (fgets(buf, sizeof(buf), fp) == NULL) {
+        fclose(fp);
+        return -1;
+    }
+    fclose(fp);
+
+    if (strncmp(buf, "max", 3) == 0) return -1;
+
+    char *end = NULL;
+    errno = 0;
+    unsigned long long val = strtoull(buf, &end, 10);
+    if (errno != 0 || end == buf) return -1;
+
+    *out = val;
+    return 0;
+}
+
+/* Read effective CPU quota from cgroup v2 (/sys/fs/cgroup/cpu.max).
+ * Format: "<quota> <period>" or "max <period>".
+ * Returns effective CPUs (> 0.0) on success, or -1.0 if unlimited/unavailable. */
+static double read_cgroup_cpus(void) {
+    FILE *fp = fopen("/sys/fs/cgroup/cpu.max", "r");
+    if (fp == NULL) return -1.0;
+
+    char buf[64];
+    if (fgets(buf, sizeof(buf), fp) == NULL) {
+        fclose(fp);
+        return -1.0;
+    }
+    fclose(fp);
+
+    if (strncmp(buf, "max", 3) == 0) return -1.0;
+
+    unsigned long long quota = 0, period = 0;
+    if (sscanf(buf, "%llu %llu", &quota, &period) != 2 ||
+        quota == 0 || period == 0) {
+        return -1.0;
+    }
+
+    return (double)quota / (double)period;
+}
+
 /* ==================== 1. UPTIME & LOAD ==================== */
 
 static void check_activity(void) {
@@ -401,10 +454,16 @@ static void check_activity(void) {
         return;
     }
 
-    long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
-    if (ncpu < 1) ncpu = 1;
+    long host_cpus = sysconf(_SC_NPROCESSORS_ONLN);
+    if (host_cpus < 1) host_cpus = 1;
 
-    double ratio = load[0] / (double)ncpu;
+    double cg_cpus = read_cgroup_cpus();
+    double eff_cpus = (cg_cpus > 0.0 && cg_cpus < (double)host_cpus)
+                      ? cg_cpus
+                      : (double)host_cpus;
+    int using_cg_cpu = (eff_cpus != (double)host_cpus);
+
+    double ratio = load[0] / eff_cpus;
     double info_ratio = warn_load_ratio * 0.75;
 
     Status status = (ratio >= crit_load_ratio) ? ST_CRIT
@@ -412,14 +471,15 @@ static void check_activity(void) {
                   : (ratio >= info_ratio      ? ST_INFO : ST_OK));
 
     report(status, "system", "Load average (1/5/15m)",
-           "%.2f / %.2f / %.2f (%.0f%% of %ld CPU%s, warn %.2f / crit %.2f)",
+           "%.2f / %.2f / %.2f (%.0f%% of %.2f CPU%s%s, warn %.2f / crit %.2f)",
            load[0], load[1], load[2], ratio * 100.0,
-           ncpu, (ncpu == 1) ? "" : "s",
+           eff_cpus, (eff_cpus == 1.0) ? "" : "s",
+           using_cg_cpu ? " cgroup" : "",
            warn_load_ratio, crit_load_ratio);
 
     nagios_append_summary("load=%.2f(%.0f%%)", load[0], ratio * 100.0);
     nagios_append_perf("load1=%.2f;%.2f;%.2f;0 load_ratio=%.2f;%.2f;%.2f;0",
-                       load[0], warn_load_ratio * (double)ncpu, crit_load_ratio * (double)ncpu,
+                       load[0], warn_load_ratio * eff_cpus, crit_load_ratio * eff_cpus,
                        ratio, warn_load_ratio, crit_load_ratio);
 }
 
@@ -487,6 +547,17 @@ static void check_memory(void) {
         return;
     }
 
+    unsigned long long cg_max = 0, cg_cur = 0;
+    int using_cg_mem = 0;
+
+    if (read_cgroup_ull("/sys/fs/cgroup/memory.max", &cg_max) == 0 &&
+        read_cgroup_ull("/sys/fs/cgroup/memory.current", &cg_cur) == 0 &&
+        cg_max > 0 && (m.total == 0 || cg_max < m.total)) {
+        m.total = cg_max;
+        m.avail = (cg_cur <= cg_max) ? (cg_max - cg_cur) : 0;
+        using_cg_mem = 1;
+    }
+
     if (m.total == 0) {
         report(ST_INFO, "mem", "RAM", "unknown total");
     } else {
@@ -503,7 +574,7 @@ static void check_memory(void) {
         fmt_bytes(m.total, total_s, sizeof(total_s));
         fmt_bytes(m.avail, avail_s, sizeof(avail_s));
 
-        report(status, "mem", "RAM",
+        report(status, "mem", using_cg_mem ? "RAM (cgroup)" : "RAM",
                "%s / %s used (%.1f%%, warn %d%% / crit %d%%), %s available",
                used_s, total_s, pct, warn_mem_pct, crit_mem_pct, avail_s);
 
