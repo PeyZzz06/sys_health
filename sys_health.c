@@ -31,7 +31,7 @@
 #include <unistd.h>
 
 #define PROG_NAME    "sys_health"
-#define PROG_VERSION "2.2.0"
+#define PROG_VERSION "2.2.1"
 
 #define MAX_PATHS    32
 #define MAX_DEVS     64
